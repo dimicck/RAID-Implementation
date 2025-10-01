@@ -56,7 +56,7 @@ DISKS := 2 # How many RAID disks
 endif
 
 ifndef DISK_SIZE
-DISK_SIZE := 16K
+DISK_SIZE := 2048
 endif
 
 ifndef DISK_SIZE_BYTES

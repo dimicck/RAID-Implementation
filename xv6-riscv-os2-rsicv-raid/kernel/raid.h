@@ -6,11 +6,7 @@
 
 // Location of the last block on the disk
 // Used to store raid config information
-#ifndef DISK_SIZE_BYTES
-#define DISK_SIZE_BYTES (1024 * 1024) // 1MB default
-#endif
 
-#define VIRTIO_RAID_DISK_SIZE (DISK_SIZE_BYTES)
 #define CONFIG_BLOCK_LOCATION ((VIRTIO_RAID_DISK_SIZE / BSIZE) - 1)
 #define BLOCKS_PER_DISK       (VIRTIO_RAID_DISK_SIZE / BSIZE)
 

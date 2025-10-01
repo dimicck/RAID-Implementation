@@ -148,18 +148,20 @@ sys_disk_repaired_raid(void)
 
 uint64 sys_info_raid(void){
   // Destination virtual addresses
-  uint64 blkn_va;
-  uint64 blks_va;
-  uint64 diskn_va;
+  uint64 blkn_va, blks_va, diskn_va;
   uint blkn, blks, diskn;
 
   argaddr(0, &blkn_va);
   argaddr(1, &blks_va);
   argaddr(2, &diskn_va);
+
   int ret = info_raid(&blkn, &blks, &diskn);
-  copyout(myproc()->pagetable, blkn_va, (char*) &blkn, sizeof(uint) );
-  copyout(myproc()->pagetable, blks_va, (char*) &blks, sizeof(uint) );
-  copyout(myproc()->pagetable, diskn_va, (char*) &diskn, sizeof(uint) );
+
+  struct proc *my_proc = myproc();
+
+  copyout(my_proc->pagetable, blkn_va, (char*) &blkn, sizeof(uint) );
+  copyout(my_proc->pagetable, blks_va, (char*) &blks, sizeof(uint) );
+  copyout(my_proc->pagetable, diskn_va, (char*) &diskn, sizeof(uint) );
   return ret;
 }
 

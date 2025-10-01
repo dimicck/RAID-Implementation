@@ -7,33 +7,36 @@ void check_data(uint blocks, uchar *blk, uint block_size);
 int
 main(int argc, char *argv[])
 {
+  init_raid(RAID5);
+  printf("INIT OK RAID0\n");
 
-  init_raid(RAID1);
-  printf("init");
   uint disk_num, block_num, block_size;
   info_raid(&block_num, &block_size, &disk_num);
-  printf("info: blocks=%d block_size=%d disks=%d\n",(int)block_num, (int)block_size, (int)disk_num);
 
   uint blocks = (512 > block_num ? block_num : 512);
+  printf("RAID INFO:\n");
+  printf("-> blkn = %d:\n", block_num);
+  printf("-> blks = %d\n", block_size);
+  printf("-> diskn = %d\n", disk_num);
 
   uchar* blk = malloc(block_size);
   for (uint i = 0; i < blocks; i++) {
     for (uint j = 0; j < block_size; j++) {
       blk[j] = j + i;
     }
-	printf("writing block i=%d\n", (int)i);
+	printf("Writing raid %d",i);
     write_raid(i, blk);
   }
 
   check_data(blocks, blk, block_size);
 
-  //disk_fail_raid(2);
+  disk_fail_raid(2);
 
-  // check_data(blocks, blk, block_size);
+  check_data(blocks, blk, block_size);
 
-  // disk_repaired_raid(2);
+  disk_repaired_raid(2);
 
-  // check_data(blocks, blk, block_size);
+  check_data(blocks, blk, block_size);
 
   free(blk);
 

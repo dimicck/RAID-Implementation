@@ -1,5 +1,4 @@
 #include "raid.h"
-#include "raidhelpers.h"
 #include "fs.h"
 #include "riscv.h"
 #include "defs.h"
@@ -34,6 +33,13 @@ static struct RAID raid_data;
 // Safe reuse without multiple allocations
 static uchar buffer_tmp1[BSIZE];
 static uchar buffer_tmp2[BSIZE];
+
+void copy_disk(int from, int to);
+int more_than_one_failed();
+// Helper function for data recovery (RAID4 and RAID5)
+int recover_data(int disk, int block, uchar* data);
+int write_with_parity(int disk, int block, int parity, uchar* data);
+int read_with_parity(const int disk, const int block, uchar* data);
 
 void raid_lock_acquire_read(struct raid_lock* lock) {
     acquire(&lock->lock);
@@ -79,6 +85,10 @@ void save_raid_info() {
 
 
 int init_raid(const enum RAID_TYPE raid) {
+
+
+	printf("\nsize=%d, bperd=%d\n", VIRTIO_RAID_DISK_SIZE, BLOCKS_PER_DISK);
+
     // Check if raid structure is already defined
     if (raid_data.initialized) return -1;
 
@@ -87,36 +97,35 @@ int init_raid(const enum RAID_TYPE raid) {
     raid_data.num_disks = VIRTIO_RAID_DISK_END;
 
     // Initialize disks statuses in the metadata
-    for (int i = VIRTIO_RAID_DISK_START; i <= VIRTIO_RAID_DISK_END; ++i) raid_data.status[i] = OK;
+    for (int i = 1; i <= raid_data.num_disks; ++i) raid_data.status[i] = OK;
 
     // Set number of blocks that can be used for storing data, based on the raid type
     switch (raid) {
         case RAID0:
-            raid_data.num_blocks = VIRTIO_RAID_DISK_END * BLOCKS_PER_DISK;
+            raid_data.num_blocks = raid_data.num_disks * BLOCKS_PER_DISK;
             break;
         case RAID1:
         case RAID01:
-            raid_data.num_blocks = (VIRTIO_RAID_DISK_END / 2) * BLOCKS_PER_DISK;
+            raid_data.num_blocks = (raid_data.num_disks / 2) * BLOCKS_PER_DISK;
             break;
         default:
-            raid_data.num_blocks = (VIRTIO_RAID_DISK_END - 1) * BLOCKS_PER_DISK;
+            raid_data.num_blocks = (raid_data.num_disks - 1) * BLOCKS_PER_DISK;
     }
 
     // Save info about disks if needed...
     save_raid_info();
 
-    // Additional initialization if raid type requires that
     return 0;
 }
 
 int read_raid(int blkn, uchar* data) {
-    if (raid_data.initialized == 0) load_raid_info();
-    if (raid_data.initialized == 0 || blkn < 0 || blkn >= raid_data.num_blocks) return -1;
+    if (!raid_data.initialized) load_raid_info();
+    if (!raid_data.initialized || blkn < 0 || blkn >= raid_data.num_blocks) return -1;
 
 	int disk, block;
     switch (raid_data.type) {
         case RAID0:
-            disk = blkn % raid_data.num_disks + 1;
+            disk = (blkn % raid_data.num_disks) + 1;
     		if (raid_data.status[disk] != OK) return -1;
     		block = blkn / raid_data.num_disks;
     		read_block(disk, block, data);
@@ -130,6 +139,7 @@ int read_raid(int blkn, uchar* data) {
     		if (raid_data.status[disk] == OK) read_block(disk, block, data);
    			else if (raid_data.status[disk + offset] == OK) read_block(disk + offset, block, data);
     		else return -1; // Reading failed
+
     		return 0;
 
         case RAID01:
@@ -155,7 +165,7 @@ int read_raid(int blkn, uchar* data) {
             disk = blkn % (raid_data.num_disks - 1) + 1;
     		block = blkn / (raid_data.num_disks - 1);
     		int parity = raid_data.num_disks - (block % raid_data.num_disks);
-    		if (parity < disk) disk += 1;
+    		if (parity <= disk) disk += 1;
     		return read_with_parity(disk, block, data);
 
         default:
@@ -171,7 +181,7 @@ int write_raid(int blkn, uchar* data) {
 
     switch (raid_data.type) {
         case RAID0:
-            disk = blkn % raid_data.num_disks + 1;
+            disk = (blkn % raid_data.num_disks) + 1;
     		if (raid_data.status[disk] != OK) return -1;
     		block = blkn / raid_data.num_disks;
     		write_block(disk, block, data);
@@ -179,8 +189,8 @@ int write_raid(int blkn, uchar* data) {
 
         case RAID1:
             offset = raid_data.num_disks / 2;
-    		disk = blkn % offset + 1;
-    		block = blkn / offset;
+		    disk = blkn / BLOCKS_PER_DISK + 1;
+    		block = blkn % BLOCKS_PER_DISK;
     		status = -1;
 
     		// Write data to disk
@@ -224,7 +234,7 @@ int write_raid(int blkn, uchar* data) {
      		   parity = raid_data.num_disks; // fixed parity disk
     		} else { // RAID5
      		   parity = raid_data.num_disks - (block % raid_data.num_disks);
-      		   if (parity < disk) disk += 1;
+      		   if (parity <= disk) disk += 1;
     		}
     		return write_with_parity(disk, block, parity, data);
 
@@ -265,7 +275,7 @@ int disk_repaired_raid(int diskn) {
 		case RAID5:
             for (int i = 0; i < BLOCKS_PER_DISK; ++i) {
         		memset(buffer_tmp2, 0, BSIZE);
-        		for (int j = VIRTIO_RAID_DISK_START; j <= VIRTIO_RAID_DISK_END; ++j) {
+        		for (int j = 1; j <= raid_data.num_disks; ++j) {
             		if (diskn == j) continue;
             		if (raid_data.status[j] == FAILED) return -1;
             		read_block(j, i, buffer_tmp1);
@@ -281,7 +291,6 @@ int disk_repaired_raid(int diskn) {
 }
 
 int info_raid(uint *blkn, uint *blks, uint *diskn) {
-    load_raid_info();
     if (!raid_data.initialized)  return -1;
 
     *blkn = raid_data.num_blocks;
@@ -302,8 +311,9 @@ int recover_data(int disk, int block, uchar* data) {
 
     // Recover block data by XOR
     memset(data, 0, BSIZE);
-    for (int i = VIRTIO_RAID_DISK_START; i <= VIRTIO_RAID_DISK_END; i++) {
+    for (int i = 1; i <= raid_data.num_disks; i++) {
         if (i == disk) continue;
+		if (!raid_data.status[i]) return -1;
         // Read data from block to the buffer
         read_block(i, block, buffer_tmp1);
         XOR_BLOCKS(data, buffer_tmp1);
@@ -343,12 +353,10 @@ int read_with_parity(const int disk, const int block, uchar* data) {
 void copy_disk(int from, int to) {
     // raid_lock_acquire_read(&raid_data.locks[from]);
     // raid_lock_acquire_write(&raid_data.locks[to]);
-
     for (int i = 0; i < BLOCKS_PER_DISK; i++) {
         read_block(from, i, buffer_tmp1);
         write_block(to, i, buffer_tmp1);
     }
-
     // raid_lock_release_read(&raid_data.locks[from]);
     // raid_lock_release_write(&raid_data.locks[to]);
 }
