@@ -87,8 +87,6 @@ void save_raid_info() {
 int init_raid(const enum RAID_TYPE raid) {
 
 
-	printf("\nsize=%d, bperd=%d\n", VIRTIO_RAID_DISK_SIZE, BLOCKS_PER_DISK);
-
     // Check if raid structure is already defined
     if (raid_data.initialized) return -1;
 

@@ -8,23 +8,17 @@ int
 main(int argc, char *argv[])
 {
   init_raid(RAID5);
-  printf("INIT OK RAID0\n");
 
   uint disk_num, block_num, block_size;
   info_raid(&block_num, &block_size, &disk_num);
 
   uint blocks = (512 > block_num ? block_num : 512);
-  printf("RAID INFO:\n");
-  printf("-> blkn = %d:\n", block_num);
-  printf("-> blks = %d\n", block_size);
-  printf("-> diskn = %d\n", disk_num);
 
   uchar* blk = malloc(block_size);
   for (uint i = 0; i < blocks; i++) {
     for (uint j = 0; j < block_size; j++) {
       blk[j] = j + i;
     }
-	printf("Writing raid %d",i);
     write_raid(i, blk);
   }
 
