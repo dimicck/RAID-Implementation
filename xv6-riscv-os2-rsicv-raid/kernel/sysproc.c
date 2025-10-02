@@ -110,7 +110,7 @@ sys_read_raid(void)
   uchar data[BSIZE];
   argint(0, &blkn);
   argaddr(1, &ptr);
-  int ret = read_raid(blkn, data);
+  int ret = read_raid_locked(blkn, data);
   copyout(myproc()->pagetable, ptr, (char*)data, BSIZE);
   return ret;
 }
@@ -125,7 +125,7 @@ sys_write_raid(void)
   argint(0, &blkn);
   argaddr(1, &ptr);
   copyin(myproc()->pagetable, (char*)data, ptr, BSIZE);
-  return write_raid(blkn, data);
+  return write_raid_locked(blkn, data);
 }
 
 uint64
@@ -134,7 +134,7 @@ sys_disk_fail_raid(void)
   int diskn;
 
   argint(0, &diskn);
-  return disk_fail_raid(diskn);
+  return fail_raid_locked(diskn);
 }
 
 uint64
@@ -143,7 +143,7 @@ sys_disk_repaired_raid(void)
   int diskn;
 
   argint(0, &diskn);
-  return disk_repaired_raid(diskn);
+  return repair_raid_locked(diskn);
 }
 
 uint64 sys_info_raid(void){
@@ -155,7 +155,7 @@ uint64 sys_info_raid(void){
   argaddr(1, &blks_va);
   argaddr(2, &diskn_va);
 
-  int ret = info_raid(&blkn, &blks, &diskn);
+  int ret = info_raid_locked(&blkn, &blks, &diskn);
 
   struct proc *my_proc = myproc();
 
@@ -167,5 +167,5 @@ uint64 sys_info_raid(void){
 
 uint64 sys_destroy_raid(void)
 {
-  return destroy_raid();
+  return destroy_raid_locked();
 }

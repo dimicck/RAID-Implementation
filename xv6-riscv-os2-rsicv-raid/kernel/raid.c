@@ -24,7 +24,7 @@ struct RAID {
     uint num_blocks;    // total usable blocks across raid
     uint initialized;
     enum DISK_STATUS status[VIRTIO_RAID_DISK_END + 1];
-    struct raid_lock locks[VIRTIO_RAID_DISK_END + 1];
+    struct raid_lock lock;
 };
 
 static struct RAID raid_data;
@@ -41,51 +41,45 @@ int recover_data(int disk, int block, uchar* data);
 int write_with_parity(int disk, int block, int parity, uchar* data);
 int read_with_parity(const int disk, const int block, uchar* data);
 
-void raid_lock_acquire_read(struct raid_lock* lock) {
+void raid_lock_init() {
+	struct raid_lock* lock = &raid_data.lock;
+    initlock(&lock->lock, "raid_lock");
+    lock->readers = 0;
+    lock->writers = 0;
+}
+
+void raid_lock_acquire_read() {
+  	struct raid_lock* lock = &raid_data.lock;
     acquire(&lock->lock);
     while (lock->writers > 0)  sleep(lock, &lock->lock);
     lock->readers++;
     release(&lock->lock);
 }
 
-void raid_lock_acquire_write(struct raid_lock* lock) {
+void raid_lock_acquire_write() {
+  	struct raid_lock* lock = &raid_data.lock;
     acquire(&lock->lock);
     while (lock->writers > 0 || lock->readers > 0) sleep(lock, &lock->lock);
     lock->writers++;
     release(&lock->lock);
 }
 
-void raid_lock_release_read(struct raid_lock* lock) {
+void raid_lock_release_read() {
+  	struct raid_lock* lock = &raid_data.lock;
     acquire(&lock->lock);
     if (--lock->readers == 0) wakeup(lock);
     release(&lock->lock);
 }
 
-void raid_lock_release_write(struct raid_lock* lock) {
+void raid_lock_release_write() {
+  	struct raid_lock* lock = &raid_data.lock;
     acquire(&lock->lock);
     lock->writers--;
     wakeup(lock);
     release(&lock->lock);
 }
 
-void load_raid_info() {
-    // uchar config_block[BSIZE];
-    // read_block(VIRTIO_RAID_DISK_START, CONFIG_BLOCK_LOCATION, config_block);
-    // memcpy(&raid_data, config_block, sizeof(struct RAID));
-}
-
-void save_raid_info() {
-    // uchar config_block[BSIZE];
-    // memcpy(config_block, &raid_data, sizeof(struct RAID));
-    // for (int i = VIRTIO_RAID_DISK_START; i <= VIRTIO_RAID_DISK_END; i++) {
-        // Save to the last block of each disk
-    //    write_block(i, CONFIG_BLOCK_LOCATION, config_block);
-    //}
-}
-
-
 int init_raid(const enum RAID_TYPE raid) {
-
 
     // Check if raid structure is already defined
     if (raid_data.initialized) return -1;
@@ -110,14 +104,11 @@ int init_raid(const enum RAID_TYPE raid) {
             raid_data.num_blocks = (raid_data.num_disks - 1) * BLOCKS_PER_DISK;
     }
 
-    // Save info about disks if needed...
-    save_raid_info();
-
+	raid_lock_init();
     return 0;
 }
 
 int read_raid(int blkn, uchar* data) {
-    if (!raid_data.initialized) load_raid_info();
     if (!raid_data.initialized || blkn < 0 || blkn >= raid_data.num_blocks) return -1;
 
 	int disk, block;
@@ -172,7 +163,6 @@ int read_raid(int blkn, uchar* data) {
 }
 
 int write_raid(int blkn, uchar* data) {
-    if (raid_data.initialized == 0) load_raid_info();
     if (raid_data.initialized == 0) return -1;
 
 	int disk, block, status, offset;
@@ -299,7 +289,6 @@ int info_raid(uint *blkn, uint *blks, uint *diskn) {
 
 int destroy_raid() {
     raid_data.initialized = 0;
-    save_raid_info();
     return 0;
 }
 
@@ -365,4 +354,48 @@ int more_than_one_failed() {
 		if (raid_data.status[i] == FAILED) failed++;
 	}
     return failed > 1;
+}
+
+// Added locks
+
+int read_raid_locked(int blkn, uchar* data) {
+	raid_lock_acquire_read();
+	int ret = read_raid(blkn, data);
+    raid_lock_release_read();
+    return ret;
+}
+
+int write_raid_locked(int blkn, uchar* data) {
+	raid_lock_acquire_write();
+	int ret = write_raid(blkn, data);
+	raid_lock_release_write();
+	return ret;
+}
+
+int fail_raid_locked(int diskn) {
+	raid_lock_acquire_write();
+	int ret = disk_fail_raid(diskn);
+	raid_lock_release_write();
+	return ret;
+}
+
+int repair_raid_locked(int diskn) {
+	raid_lock_acquire_write();
+	int ret = disk_repaired_raid(diskn);
+	raid_lock_release_write();
+	return ret;
+}
+
+int info_raid_locked(uint *blkn, uint *blks, uint *diskn) {
+	raid_lock_acquire_write();
+	int ret = info_raid(blkn, blks, diskn);
+	raid_lock_release_write();
+	return ret;
+}
+
+int destroy_raid_locked() {
+  raid_lock_acquire_write();
+  int ret = destroy_raid();
+  raid_lock_release_write();
+  return ret;
 }

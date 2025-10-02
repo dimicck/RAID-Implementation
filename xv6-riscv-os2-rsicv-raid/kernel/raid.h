@@ -22,4 +22,11 @@ int disk_repaired_raid(int diskn);
 int info_raid(uint *blkn, uint *blks, uint *diskn);
 int destroy_raid();
 
+// Added locks
+int read_raid_locked(int blkn, uchar* data);
+int write_raid_locked(int blkn, uchar* data);
+int fail_raid_locked(int diskn);
+int repair_raid_locked(int diskn);
+int info_raid_locked(uint *blkn, uint *blks, uint *diskn);
+int destroy_raid_locked();
 #endif //RAID_H
